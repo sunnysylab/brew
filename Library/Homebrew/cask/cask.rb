@@ -220,8 +220,28 @@ module Cask
 
       return false if contains_os_specific_artifacts?
 
-      # Casks with OS-specific blocks rely on the os stanza for Linux support
-      return os_value.present? if dsl!.on_os_blocks_exist?
+      # Casks with OS-specific blocks: os stanza indicates Linux support, or on_linux
+      # blocks do if they produce artifacts when the cask is loaded on Linux.
+      if dsl!.on_os_blocks_exist?
+        return true if os_value.present?
+
+        linux_supported = T.let(false, T::Boolean)
+        contains_os_specific_artifacts = T.let(@contains_os_specific_artifacts, T.nilable(T::Boolean))
+        [:arm, :intel].each do |arch|
+          break if linux_supported
+
+          Homebrew::SimulateSystem.with_tag(::Utils::Bottles::Tag.new(system: :linux, arch:)) do
+            refresh
+            linux_supported = artifacts.any?
+          end
+        rescue CaskInvalidError
+          next
+        ensure
+          refresh
+          @contains_os_specific_artifacts = contains_os_specific_artifacts
+        end
+        return linux_supported
+      end
 
       # Platform-agnostic casks: reject macOS-only artifacts and manual installers
       artifacts.none? do |a|
